@@ -1,0 +1,953 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gate-and-Route: Tunable Logic</title>
+    <style>
+        :root {
+            --bg: #f3f4f6;
+            --panel-bg: #ffffff;
+            --border: #e5e7eb;
+            --text-main: #111827;
+            --text-sub: #6b7280;
+            --col-prefill: #2563eb;
+            --col-decode: #d97706;
+            --slot-size: 20px;
+        }
+
+        body {
+            margin: 0;
+            font-family: 'Segoe UI', Roboto, Helvetica, sans-serif;
+            background: var(--bg);
+            color: var(--text-main);
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        /* --- Controls Header --- */
+        header {
+            background: var(--panel-bg);
+            border-bottom: 1px solid var(--border);
+            padding: 10px 20px;
+            flex-shrink: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+            z-index: 20;
+        }
+
+        .header-top {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        h1 { font-size: 16px; margin: 0; font-weight: 700; }
+        
+        .stats-pill {
+            background: #fee2e2; color: #b91c1c;
+            padding: 2px 8px; border-radius: 12px;
+            font-size: 12px; font-weight: bold;
+            border: 1px solid #fca5a5;
+        }
+
+        .controls-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+            gap: 10px 20px;
+            font-size: 11px;
+        }
+
+        .control-group {
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+        }
+        .control-group label { font-weight: 600; color: var(--text-sub); display:flex; justify-content:space-between;}
+        .control-group input { width: 100%; cursor: pointer; }
+
+        /* --- Main Grid --- */
+        #main-grid {
+            flex: 1;
+            display: grid;
+            grid-template-columns: 280px 220px 1fr; 
+            gap: 1px;
+            background: var(--border);
+            overflow: hidden;
+        }
+
+        .panel {
+            background: var(--panel-bg);
+            padding: 12px;
+            display: flex;
+            flex-direction: column;
+            overflow-y: auto;
+            position: relative;
+        }
+
+        .panel-title {
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            color: var(--text-sub);
+            margin-bottom: 10px;
+            font-weight: 800;
+            border-bottom: 2px solid var(--bg);
+            padding-bottom: 4px;
+            flex-shrink: 0;
+        }
+
+        /* --- Left: Queues --- */
+        .queue-row { 
+            margin-bottom: 8px; 
+            padding: 4px;
+            border-radius: 4px;
+            transition: background-color 0.2s;
+            border: 1px solid transparent;
+        }
+        .queue-row.winner {
+            background-color: #fef08a; 
+            border-color: #eab308;
+        }
+
+        .queue-header {
+            display: flex;
+            justify-content: space-between;
+            font-size: 12px;
+            font-weight: 600;
+            margin-bottom: 4px;
+            align-items: center;
+        }
+        .score-badge {
+            background: #eee;
+            padding: 1px 5px;
+            border-radius: 3px;
+            font-size: 10px;
+            font-family: monospace;
+            color: #333;
+        }
+        .score-badge.high { background: #fee2e2; color: #b91c1c; font-weight: bold; } 
+        
+        .queue-track {
+            height: 20px;
+            background: #f9fafb;
+            border: 1px solid #e5e7eb;
+            border-radius: 3px;
+            position: relative;
+            display: flex;
+            align-items: center;
+            padding-left: 2px;
+            overflow: hidden;
+        }
+        .target-marker {
+            position: absolute;
+            top: 0; bottom: 0;
+            width: 2px;
+            background: #000;
+            z-index: 5;
+            opacity: 0.3;
+        }
+        .target-label {
+            position: absolute;
+            top: -14px;
+            font-size: 9px;
+            color: #666;
+            transform: translateX(-50%);
+            font-weight: bold;
+        }
+        .job-q {
+            width: 8px; height: 14px;
+            margin-right: 1px;
+            flex-shrink: 0;
+            border-radius: 1px;
+        }
+
+        /* --- Center: Logic --- */
+        .logic-container {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            height: 100%;
+            gap: 10px;
+        }
+
+        .logic-node {
+            background: white;
+            border: 2px solid #ccc;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            font-size: 11px;
+            font-weight: bold;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.05);
+            position: relative;
+            z-index: 10;
+        }
+
+        /* Prefill Gate */
+        .gate-circle {
+            width: 80px; height: 80px;
+            border-radius: 50%;
+            border-color: var(--col-prefill);
+            color: var(--col-prefill);
+            flex-shrink: 0;
+            flex-direction: column;
+        }
+        .gate-subtext { font-size: 9px; font-weight: normal; color: #666; margin-top: 2px; }
+
+        /* Decode Buffer */
+        .buffer-box {
+            width: 160px;
+            height: 140px;
+            border-radius: 6px;
+            border-color: var(--col-decode);
+            display: flex;
+            flex-direction: column;
+            justify-content: flex-start;
+            padding: 4px;
+            flex-shrink: 0;
+        }
+        .buffer-pool {
+            flex: 1;
+            display: flex;
+            flex-wrap: wrap;
+            align-content: flex-start;
+            gap: 3px;
+            overflow-y: auto;
+            position: relative;
+        }
+        .job-buffer-item {
+            width: 12px; height: 12px;
+            border-radius: 2px;
+            flex-shrink: 0;
+            transition: opacity 0.2s;
+        }
+        .job-buffer-item.dying {
+            background-color: #9ca3af !important;
+            opacity: 0.5;
+        }
+
+        /* Decode Router */
+        .router-circle {
+            width: 60px; height: 60px;
+            border-radius: 50%;
+            border-color: var(--col-decode);
+            color: var(--col-decode);
+            flex-shrink: 0;
+        }
+
+        .arrow { font-size: 16px; color: #ccc; margin: -6px 0; }
+
+        /* --- Right: Cluster --- */
+        .cluster-section { margin-bottom: 15px; }
+        .cluster-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+            gap: 6px;
+        }
+        
+        .gpu-card {
+            background: white;
+            border: 1px solid #e5e7eb;
+            border-radius: 4px;
+            padding: 4px;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+        .gpu-card.mixed { border-left: 3px solid var(--col-prefill); }
+        .gpu-card.solo { border-left: 3px solid var(--col-decode); }
+        
+        .gpu-header {
+            display: flex;
+            justify-content: space-between;
+            font-size: 10px;
+            font-weight: 700;
+            color: var(--text-sub);
+        }
+
+        .slots-container { display: flex; justify-content: space-between; }
+
+        .slot {
+            width: var(--slot-size);
+            height: var(--slot-size);
+            border-radius: 3px;
+            border: 1px dashed #d1d5db;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 9px;
+            color: #d1d5db;
+            position: relative;
+            background: #fff;
+        }
+        .slot.p-slot { background: #eff6ff; border-color: #bfdbfe; color: #bfdbfe; }
+        .slot.d-slot { background: #fffbeb; border-color: #fde68a; color: #fde68a; }
+        .slot.reserved { background-color: #e5e7eb; border-style: solid; border-color: #9ca3af; }
+
+        /* --- Jobs --- */
+        .job {
+            width: 14px; height: 14px;
+            border-radius: 3px;
+            position: absolute;
+            z-index: 1000;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.2);
+        }
+        .job.in-slot {
+            width: 100%; height: 100%;
+            position: static;
+            box-shadow: none;
+            border-radius: 2px;
+        }
+        .progress-bar {
+            position: absolute;
+            bottom: 0; left: 0;
+            height: 3px;
+            background: rgba(0,0,0,0.4);
+            width: 0%;
+        }
+
+        /* Abandonment Animation Class */
+        .job-abandoned {
+            background-color: #9ca3af !important;
+            animation: fallDown 0.5s forwards;
+        }
+        @keyframes fallDown {
+            0% { transform: translateY(0); opacity: 1; }
+            100% { transform: translateY(30px); opacity: 0; }
+        }
+
+    </style>
+</head>
+<body>
+
+<header>
+    <div class="header-top">
+        <h1>Gate-and-Route: Tunable Logic</h1>
+        <div style="display:flex; gap:10px; align-items:center;">
+            <div class="stats-pill">Lost Jobs: <span id="lost-count">0</span></div>
+            <button id="btn-pause" style="padding:4px 12px; cursor:pointer;">Pause</button>
+        </div>
+    </div>
+    
+    <div class="controls-grid">
+        <div class="control-group">
+            <label>Arrival Rate <span id="val-arrival"></span></label>
+            <input type="range" id="inp-arrival" min="1" max="20" value="5">
+        </div>
+        <div class="control-group">
+            <label>Prefill Speed <span id="val-prefill"></span></label>
+            <input type="range" id="inp-prefill" min="1" max="20" value="10">
+        </div>
+        <div class="control-group">
+            <label>Solo Decode Speed <span id="val-solo"></span></label>
+            <input type="range" id="inp-solo" min="1" max="20" value="5">
+        </div>
+        <div class="control-group">
+            <label>Mixed Decode Speed <span id="val-mixed"></span></label>
+            <input type="range" id="inp-mixed" min="1" max="20" value="2">
+        </div>
+        <div class="control-group">
+            <label>Buffer Patience <span id="val-patience"></span></label>
+            <input type="range" id="inp-patience" min="10" max="200" value="100">
+        </div>
+    </div>
+</header>
+
+<div id="main-grid">
+    
+    <!-- LEFT: QUEUES -->
+    <div class="panel" id="panel-queues">
+        <div class="panel-title">Input Queues (Priority = Len - Target)</div>
+        <div id="queues-container"></div>
+    </div>
+
+    <!-- CENTER: LOGIC -->
+    <div class="panel" style="overflow: visible;">
+        <div class="logic-container">
+            
+            <!-- Gate -->
+            <div class="logic-node gate-circle" id="gate">
+                PREFILL<br>GATE
+                <div class="gate-subtext">Max(Score)</div>
+            </div>
+
+            <div class="arrow">↓</div>
+
+            <!-- Buffer -->
+            <div class="logic-node buffer-box" id="buffer-container">
+                <div style="font-size:9px; color:var(--col-decode); margin-bottom:4px; font-weight:bold; display:flex; justify-content:space-between; width:100%;">
+                    <span>DECODE BUFFER</span>
+                    <span>Age Limit</span>
+                </div>
+                <div class="buffer-pool" id="decode-buffer"></div>
+            </div>
+
+            <div class="arrow">↓</div>
+
+            <!-- Router -->
+            <div class="logic-node router-circle" id="router">
+                DECODE<br>ROUTER
+            </div>
+
+        </div>
+    </div>
+
+    <!-- RIGHT: CLUSTER -->
+    <div class="panel">
+        <div class="panel-title">GPU Cluster (24 Units)</div>
+
+        <!-- Mixed Pool -->
+        <div class="cluster-section">
+            <div class="queue-header" style="color:var(--col-prefill)">
+                Mixed Pool (8 GPUs)
+            </div>
+            <div class="cluster-grid" id="mixed-gpus"></div>
+        </div>
+
+        <!-- Solo Pool -->
+        <div class="cluster-section">
+            <div class="queue-header" style="color:var(--col-decode)">
+                Solo Pool (16 GPUs)
+            </div>
+            <div class="cluster-grid" id="solo-gpus"></div>
+        </div>
+    </div>
+
+</div>
+
+<script>
+/* 
+ * DYNAMIC CONFIGURATION 
+ */
+const PARAMS = {
+    arrivalRate: 0.05,
+    prefillSpeed: 1.0,
+    soloDecodeSpeed: 0.5,
+    mixedDecodeSpeed: 0.2, // Slower by default
+    bufferPatience: 300,   // Ticks before abandonment
+    workBase: 100
+};
+
+const CONSTANTS = {
+    classes: [
+        { name: "Class 1", color: "#7c3aed", target: 2 },  
+        { name: "Class 2",     color: "#dc2626", target: 3 },  
+        { name: "Class 3", color: "#2563eb", target: 5 },  
+        { name: "Class 4",      color: "#059669", target: 5 },  
+        { name: "Class 5",    color: "#4b5563", target: 8 }   
+    ],
+    mixedCount: 8, 
+    soloCount: 16, 
+    slotsPerGPU: 4
+};
+
+/* STATE */
+const state = {
+    running: true,
+    tick: 0,
+    queues: [[], [], [], [], []], 
+    decodeBuffer: [],     
+    gpus: [],             
+    jobIdCounter: 0,
+    lostCount: 0
+};
+
+/* DOM ELEMENTS */
+const els = {
+    queues: document.getElementById('queues-container'),
+    mixed: document.getElementById('mixed-gpus'),
+    solo: document.getElementById('solo-gpus'),
+    gate: document.getElementById('gate'),
+    bufferBox: document.getElementById('buffer-container'),
+    bufferPool: document.getElementById('decode-buffer'),
+    router: document.getElementById('router'),
+    lostCounter: document.getElementById('lost-count'),
+    inputs: {
+        arrival: document.getElementById('inp-arrival'),
+        prefill: document.getElementById('inp-prefill'),
+        solo: document.getElementById('inp-solo'),
+        mixed: document.getElementById('inp-mixed'),
+        patience: document.getElementById('inp-patience')
+    },
+    labels: {
+        arrival: document.getElementById('val-arrival'),
+        prefill: document.getElementById('val-prefill'),
+        solo: document.getElementById('val-solo'),
+        mixed: document.getElementById('val-mixed'),
+        patience: document.getElementById('val-patience')
+    }
+};
+
+/* INITIALIZATION */
+function init() {
+    // 1. Bind Controls
+    bindControls();
+
+    // 2. Render Queues
+    CONSTANTS.classes.forEach((cls, idx) => {
+        const div = document.createElement('div');
+        div.className = 'queue-row';
+        div.id = `queue-row-${idx}`;
+        const targetPx = cls.target * 9; 
+        div.innerHTML = `
+            <div class="queue-header">
+                <span style="color:${cls.color}">${cls.name} (Tgt:${cls.target})</span>
+                <div style="display:flex; gap:8px; align-items:center;">
+                    <span class="score-badge" id="score-${idx}">Score: -${cls.target}</span>
+                    <span style="font-weight:400; font-size:10px; color:#666">
+                        Count: <span id="q-len-${idx}">0</span>
+                    </span>
+                </div>
+            </div>
+            <div class="queue-track" id="q-track-${idx}">
+                <div class="target-marker" style="left:${targetPx}px"></div>
+                <div class="target-label" style="left:${targetPx}px">${cls.target}</div>
+            </div>
+        `;
+        els.queues.appendChild(div);
+    });
+
+    // 3. Initialize GPUs
+    let gpuId = 1;
+    for(let i=0; i<CONSTANTS.mixedCount; i++) createGPU('MIXED', gpuId++);
+    for(let i=0; i<CONSTANTS.soloCount; i++) createGPU('SOLO', gpuId++);
+
+    requestAnimationFrame(gameLoop);
+}
+
+function bindControls() {
+    const updateParams = () => {
+        // Map slider 1-20 to usable float ranges
+        PARAMS.arrivalRate = parseInt(els.inputs.arrival.value) / 100; // 0.01 to 0.2
+        PARAMS.prefillSpeed = parseInt(els.inputs.prefill.value) / 5;  // 0.2 to 4.0
+        PARAMS.soloDecodeSpeed = parseInt(els.inputs.solo.value) / 10; // 0.1 to 2.0
+        PARAMS.mixedDecodeSpeed = parseInt(els.inputs.mixed.value) / 10; // 0.1 to 2.0
+        
+        // Patience is direct
+        PARAMS.bufferPatience = parseInt(els.inputs.patience.value) * 5; // 50 to 1000 ticks
+
+        // Update Labels
+        els.labels.arrival.innerText = (PARAMS.arrivalRate * 100).toFixed(0) + '%';
+        els.labels.prefill.innerText = 'x' + PARAMS.prefillSpeed.toFixed(1);
+        els.labels.solo.innerText = 'x' + PARAMS.soloDecodeSpeed.toFixed(1);
+        els.labels.mixed.innerText = 'x' + PARAMS.mixedDecodeSpeed.toFixed(1);
+        els.labels.patience.innerText = PARAMS.bufferPatience;
+    };
+
+    Object.values(els.inputs).forEach(inp => inp.addEventListener('input', updateParams));
+    updateParams(); // Initial set
+}
+
+function createGPU(type, id) {
+    const gpu = {
+        id: id,
+        type: type,
+        slots: [],
+        el: null
+    };
+
+    const card = document.createElement('div');
+    card.className = `gpu-card ${type === 'MIXED' ? 'mixed' : 'solo'}`;
+    
+    const header = document.createElement('div');
+    header.className = 'gpu-header';
+    header.innerHTML = `<span>#${id}</span><span>${type === 'MIXED' ? 'M' : 'S'}</span>`;
+    card.appendChild(header);
+
+    const slotsCont = document.createElement('div');
+    slotsCont.className = 'slots-container';
+
+    for(let k=0; k<CONSTANTS.slotsPerGPU; k++) {
+        const slotEl = document.createElement('div');
+        slotEl.className = 'slot';
+        
+        let slotType = 'decode';
+        if(type === 'MIXED' && k === 0) slotType = 'prefill';
+
+        slotEl.classList.add(slotType === 'prefill' ? 'p-slot' : 'd-slot');
+        slotEl.innerText = slotType === 'prefill' ? 'P' : 'D';
+
+        slotsCont.appendChild(slotEl);
+
+        gpu.slots.push({
+            type: slotType,
+            el: slotEl,
+            job: null,
+            reserved: false
+        });
+    }
+
+    card.appendChild(slotsCont);
+    
+    if(type === 'MIXED') els.mixed.appendChild(card);
+    else els.solo.appendChild(card);
+
+    state.gpus.push(gpu);
+}
+
+/* SIMULATION LOOP */
+let lastTime = 0;
+function gameLoop(timestamp) {
+    if(!state.running) {
+        lastTime = timestamp;
+        requestAnimationFrame(gameLoop);
+        return;
+    }
+
+    const dt = timestamp - lastTime;
+    // Fixed time step roughly 30fps
+    if (dt > 30) {
+        state.tick++;
+        update();
+        lastTime = timestamp;
+    }
+
+    requestAnimationFrame(gameLoop);
+}
+
+function update() {
+    // 1. Arrivals
+    if(Math.random() < PARAMS.arrivalRate) spawnJob();
+
+    // 2. Update Scores UI
+    updateScores();
+
+    // 3. Prefill Logic
+    processPrefillGate();
+
+    // 4. Buffer Management (Abandonment)
+    processBufferAbandonment();
+
+    // 5. Decode Logic
+    processDecodeRouter();
+
+    // 6. Work Progress
+    processWork();
+}
+
+/* LOGIC */
+function spawnJob() {
+    const classIdx = Math.floor(Math.random() * CONSTANTS.classes.length);
+    const job = {
+        id: ++state.jobIdCounter,
+        classIdx: classIdx,
+        color: CONSTANTS.classes[classIdx].color,
+        stage: 'prefill', 
+        progress: 0,
+        total: PARAMS.workBase,
+        enterBufferTick: 0
+    };
+
+    state.queues[classIdx].push(job);
+    renderQueue(classIdx);
+}
+
+function updateScores() {
+    CONSTANTS.classes.forEach((cls, idx) => {
+        const qLen = state.queues[idx].length;
+        const score = qLen - cls.target;
+        
+        const badge = document.getElementById(`score-${idx}`);
+        badge.innerText = `Score: ${score > 0 ? '+' : ''}${score}`;
+        
+        if(score > 0) badge.classList.add('high');
+        else badge.classList.remove('high');
+    });
+}
+
+function renderQueue(classIdx) {
+    const track = document.getElementById(`q-track-${classIdx}`);
+    const countSpan = document.getElementById(`q-len-${classIdx}`);
+    
+    countSpan.innerText = state.queues[classIdx].length;
+
+    const marker = track.querySelector('.target-marker');
+    const label = track.querySelector('.target-label');
+    track.innerHTML = '';
+    track.appendChild(marker);
+    track.appendChild(label);
+
+    state.queues[classIdx].forEach(job => {
+        const jEl = document.createElement('div');
+        jEl.className = 'job-q';
+        jEl.style.backgroundColor = job.color;
+        track.appendChild(jEl);
+    });
+}
+
+function processPrefillGate() {
+    // Find Available Resource (Mixed GPU, Slot 0)
+    const candidateGPU = state.gpus.find(g => 
+        g.type === 'MIXED' && 
+        g.slots[0].job === null && 
+        !g.slots[0].reserved
+    );
+
+    if(!candidateGPU) return;
+
+    // Policy: Max(Actual Length - Target)
+    let bestClass = -1;
+    let maxScore = -99999;
+
+    CONSTANTS.classes.forEach((cls, idx) => {
+        if(state.queues[idx].length > 0) {
+            const score = state.queues[idx].length - cls.target;
+            if(score > maxScore) {
+                maxScore = score;
+                bestClass = idx;
+            }
+        }
+    });
+
+    if(bestClass !== -1) {
+        const row = document.getElementById(`queue-row-${bestClass}`);
+        row.classList.add('winner');
+        setTimeout(() => row.classList.remove('winner'), 200);
+
+        const job = state.queues[bestClass].shift();
+        renderQueue(bestClass); 
+
+        const slot = candidateGPU.slots[0];
+        slot.reserved = true;
+        slot.el.classList.add('reserved');
+
+        const startEl = document.getElementById(`q-track-${bestClass}`);
+        
+        animateJob(startEl, els.gate, job.color, () => {
+            animateJob(els.gate, slot.el, job.color, () => {
+                slot.reserved = false;
+                slot.el.classList.remove('reserved');
+                slot.job = job;
+                renderSlot(slot);
+            });
+        });
+    }
+}
+
+function processBufferAbandonment() {
+    // Iterate backwards to safely remove
+    for (let i = state.decodeBuffer.length - 1; i >= 0; i--) {
+        const job = state.decodeBuffer[i];
+        const age = state.tick - job.enterBufferTick;
+        
+        if (age > PARAMS.bufferPatience) {
+            // ABANDON SHIP
+            state.decodeBuffer.splice(i, 1);
+            state.lostCount++;
+            els.lostCounter.innerText = state.lostCount;
+
+            // Visual Effect
+            const bufferRect = els.bufferBox.getBoundingClientRect();
+            const particle = document.createElement('div');
+            particle.className = 'job job-abandoned';
+            // Randomize start position slightly within buffer box
+            particle.style.left = (bufferRect.left + 20 + Math.random() * 100) + 'px';
+            particle.style.top = (bufferRect.top + 20 + Math.random() * 80) + 'px';
+            document.body.appendChild(particle);
+            
+            setTimeout(() => particle.remove(), 500);
+        }
+    }
+    // Re-render buffer if changed (simple check could be optimized, but fine here)
+    renderBuffer();
+}
+
+function processDecodeRouter() {
+    if(state.decodeBuffer.length === 0) return;
+
+    const job = state.decodeBuffer[0]; // Peek
+    let targetSlot = null;
+    let targetGPU = null;
+
+    // Router Logic: Solo First, then Mixed
+    const soloGPUs = state.gpus.filter(g => g.type === 'SOLO').sort(() => Math.random() - 0.5);
+    for(let gpu of soloGPUs) {
+        const freeSlot = gpu.slots.find(s => s.job === null && !s.reserved);
+        if(freeSlot) { targetSlot = freeSlot; targetGPU = gpu; break; }
+    }
+
+    if(!targetSlot) {
+        const mixedGPUs = state.gpus.filter(g => g.type === 'MIXED').sort(() => Math.random() - 0.5);
+        for(let gpu of mixedGPUs) {
+            // Skip slot 0 (prefill)
+            const freeSlot = gpu.slots.find((s, idx) => idx > 0 && s.job === null && !s.reserved);
+            if(freeSlot) { targetSlot = freeSlot; targetGPU = gpu; break; }
+        }
+    }
+
+    if(targetSlot) {
+        state.decodeBuffer.shift(); // Remove from buffer
+        renderBuffer();
+
+        targetSlot.reserved = true;
+        targetSlot.el.classList.add('reserved');
+
+        animateJob(els.bufferBox, els.router, job.color, () => {
+            animateJob(els.router, targetSlot.el, job.color, () => {
+                targetSlot.reserved = false;
+                targetSlot.el.classList.remove('reserved');
+                targetSlot.job = job;
+                job.stage = 'decode';
+                job.progress = 0;
+                job.total = PARAMS.workBase; 
+                renderSlot(targetSlot);
+            });
+        });
+    }
+}
+
+function processWork() {
+    state.gpus.forEach(gpu => {
+        gpu.slots.forEach(slot => {
+            if(slot.job) {
+                let speed = 0;
+                if(slot.job.stage === 'prefill') {
+                    speed = PARAMS.prefillSpeed;
+                } else {
+                    // Decode stage
+                    speed = (gpu.type === 'MIXED') ? PARAMS.mixedDecodeSpeed : PARAMS.soloDecodeSpeed;
+                }
+
+                slot.job.progress += speed;
+                updateSlotProgress(slot);
+
+                if(slot.job.progress >= slot.job.total) {
+                    completeJob(slot);
+                }
+            }
+        });
+    });
+}
+
+function completeJob(slot) {
+    const job = slot.job;
+    slot.job = null;
+    renderSlot(slot); 
+
+    if(job.stage === 'prefill') {
+        job.enterBufferTick = state.tick;
+        state.decodeBuffer.push(job);
+        
+        // Fly from Slot to Buffer
+        const flyEl = createFlyer(job.color, slot.el);
+        const destRect = els.bufferBox.getBoundingClientRect();
+        const destX = destRect.left + (destRect.width / 2) - 8;
+        const destY = destRect.top + (destRect.height / 2) - 8;
+        const startRect = slot.el.getBoundingClientRect();
+
+        flyEl.animate([
+            { transform: 'translate(0,0)' },
+            { transform: `translate(${destX - startRect.left}px, ${destY - startRect.top}px)` }
+        ], { duration: 300, easing: 'ease-out' }).onfinish = () => {
+            flyEl.remove();
+            renderBuffer();
+        };
+    } 
+    // If decode, job just vanishes (completed)
+}
+
+function renderBuffer() {
+    els.bufferPool.innerHTML = '';
+    state.decodeBuffer.forEach(job => {
+        const el = document.createElement('div');
+        el.className = 'job-buffer-item';
+        el.style.backgroundColor = job.color;
+        
+        // Visual clue if getting old
+        const age = state.tick - job.enterBufferTick;
+        if(age > PARAMS.bufferPatience * 0.8) {
+            // Pulse or fade if near death
+            el.style.opacity = '0.6';
+        }
+
+        els.bufferPool.appendChild(el);
+    });
+}
+
+function renderSlot(slot) {
+    slot.el.innerHTML = '';
+    if(slot.job) {
+        const jEl = document.createElement('div');
+        jEl.className = 'job in-slot';
+        jEl.style.backgroundColor = slot.job.color;
+        
+        const prog = document.createElement('div');
+        prog.className = 'progress-bar';
+        jEl.appendChild(prog);
+        
+        slot.el.appendChild(jEl);
+    } else {
+        slot.el.innerText = slot.type === 'prefill' ? 'P' : 'D';
+    }
+}
+
+function updateSlotProgress(slot) {
+    if(!slot.job) return;
+    const pct = Math.min(100, (slot.job.progress / slot.job.total) * 100);
+    const bar = slot.el.querySelector('.progress-bar');
+    if(bar) bar.style.width = `${pct}%`;
+}
+
+function createFlyer(color, fromEl) {
+    const rect = fromEl.getBoundingClientRect();
+    const particle = document.createElement('div');
+    particle.className = 'job';
+    particle.style.backgroundColor = color;
+    particle.style.position = 'fixed';
+    particle.style.left = rect.left + 'px';
+    particle.style.top = rect.top + 'px';
+    document.body.appendChild(particle);
+    return particle;
+}
+
+function animateJob(fromEl, toEl, color, onDone) {
+    const startRect = fromEl.getBoundingClientRect();
+    const endRect = toEl.getBoundingClientRect();
+
+    let startX = startRect.left + (startRect.width/2) - 8;
+    let startY = startRect.top + (startRect.height/2) - 8;
+    
+    if(fromEl.classList.contains('slot') || fromEl.classList.contains('queue-track')) {
+        startX = startRect.left;
+        startY = startRect.top;
+    }
+
+    const particle = document.createElement('div');
+    particle.className = 'job';
+    particle.style.backgroundColor = color;
+    particle.style.position = 'fixed';
+    particle.style.left = startX + 'px';
+    particle.style.top = startY + 'px';
+    document.body.appendChild(particle);
+
+    const dx = (endRect.left + endRect.width/2) - startX - 8;
+    const dy = (endRect.top + endRect.height/2) - startY - 8;
+
+    const anim = particle.animate([
+        { transform: 'translate(0,0)' },
+        { transform: `translate(${dx}px, ${dy}px)` }
+    ], {
+        duration: 200, // Fast animation for responsiveness
+        easing: 'linear'
+    });
+
+    anim.onfinish = () => {
+        particle.remove();
+        onDone();
+    };
+}
+
+document.getElementById('btn-pause').addEventListener('click', (e) => {
+    state.running = !state.running;
+    e.target.innerText = state.running ? "Pause" : "Resume";
+});
+
+init();
+</script>
+</body>
+</html>
